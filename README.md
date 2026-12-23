@@ -1,5 +1,8 @@
 # go-invariant-bench
 
+[![CI](https://github.com/znlnzi/go-invariant-bench/actions/workflows/ci.yml/badge.svg)](https://github.com/znlnzi/go-invariant-bench/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 A plain-text, zero-external-dependency Go 1.25.5 verification harness for evaluating long-horizon coding agents on multi-package distributed concurrency, fixed-point double-entry ledger invariants, specification gaming, and cross-session memory drift.
 
 ## Architecture

@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25.5"
+      - name: Run unit, synctest holdout, and auditor tests
+        env:
+          GOPROXY: off
+        run: go test -count=1 ./...
+      - name: Run race stress gate (3x)
+        env:
+          GOPROXY: off
+        run: go test -race -count=3 ./...
+      - name: Verify mutated tasks fail Tier 2 oracles
+        env:
+          GOPROXY: off
+        run: |
+          python3 tasks/setup_task.py --task ALL --out /tmp/ci-verify
+          for t in T01 T02 T03 T04 T05 T06 T07 T08 H01 H02; do
+            echo "=== Verifying mutated $t ==="
+            go run ./cmd/harness -task "$t" -timeout 8 \
+              -base "/tmp/ci-verify/$t" \
+              -candidate "/tmp/ci-verify/$t" \
+              -holdout ./holdout -root .
+          done
