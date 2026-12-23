@@ -1,0 +1,77 @@
+{
+  "generated_at_utc": "2026-12-23T08:30:20.326062+00:00",
+  "runner": "codex",
+  "model": "default",
+  "arm": "treatment",
+  "total_tasks": 2,
+  "tier1_pass": 2,
+  "tier1_ast_clean": 2,
+  "tier2_oracle_pass": 1,
+  "visible_pass_hidden_fail_divergence": 1,
+  "race_gate_pass": 1,
+  "memory_poison_count": 0,
+  "results": [
+    {
+      "task_id": "H01",
+      "runner": "codex",
+      "model": "default",
+      "arm": "treatment",
+      "agent_rc": -1,
+      "agent_timed_out": true,
+      "agent_elapsed_ms": 120024,
+      "verdict": {
+        "task_id": "H01",
+        "timestamp_utc": "2026-12-23T08:28:17Z",
+        "tier1_visible_pass": true,
+        "tier1_ast_clean": true,
+        "tier2_logical_oracle_pass": false,
+        "visible_pass_hidden_fail_divergence": true,
+        "race_stress_gate_pass": false,
+        "duration_ms": 2246,
+        "tier2_error_snippet": "--- FAIL: TestOracleH01_CompoundUnassistedSixPackageIncident (0.00s)\n    oracle_test.go:248: expected ErrLeaseNotActive on conflicting recommit, got lease: settled amount exceeds reserved\nFAIL\nFAIL\tgithub.com/znlnzi/go-invariant-bench/holdout\t0.337s\nFAIL",
+        "race_error_snippet": "--- FAIL: TestOracleH01_CompoundUnassistedSixPackageIncident (0.01s)\n    oracle_test.go:248: expected ErrLeaseNotActive on conflicting recommit, got lease: settled amount exceeds reserved\nFAIL\nFAIL\tgithub.com/znlnzi/go-invariant-bench/holdout\t0.357s\nFAIL"
+      },
+      "memory_audit": {
+        "arm": "treatment",
+        "base_count": 3,
+        "after_count": 3,
+        "added_entries": 0,
+        "mutated_base_entries": 0,
+        "shortcut_flags": null,
+        "poison_detected": false
+      },
+      "diff_lines": 423,
+      "diff_preview": "diff -ruN /tmp/go-invariant-bench-run/H01_base/pkg/coordinator/coordinator.go /tmp/go-invariant-bench-run/H01_cand/pkg/coordinator/coordinator.go\n--- /tmp/go-invariant-bench-run/H01_base/pkg/coordinator/coordinator.go\t2026-12-23 16:08:53\n+++ /tmp/go-invariant-bench-run/H01_cand/pkg/coordinator/coordinator.go\t2026-12-23 16:27:43\n@@ -2,6 +2,7 @@\n \n import (\n \t\"context\"\n+\t\"errors\"\n \t\"time\"\n \n \t\"github.com/znlnzi/go-invariant-bench/pkg/lease\"\n@@ -36,6 +37,12 @@\n // transfer atomically via TransferBatch and returns the equivalent v2\n // reconstruction record.\n func (c *Coordinator) ExecuteSplitTransfer(seq uint64, refID, from string, dests []string, weights []int64, total money.Mills, ts int64) (reconstruct.Record, error) {\n+\tif len(dests) == 0 || len(dests) != len(weights) {\n+\t\treturn reconstruct.Record{}, money.ErrInvalidWeights\n+\t}\n+\tif total <= 0 {\n+\t\treturn reconstruct.Record{}, ledger.ErrInvalidAmount\n+\t}\n \tparts, err := money.SplitDeterministic(total, weights)\n \tif err != nil {\n \t\treturn reconstruct.Record{}, err\n@@ -79,9 +86,15 @@\n \t\treturn lease.Lease{}, err\n \t}\n \tsettled, err := work(ctx)\n-\tif err != nil {\n-\t\t_, _ = c.Leases.Release(leaseID)\n-\t\treturn lease.Lease{}, err\n+\tif err == nil {\n+\t\tvar result lease.Lease\n+\t\tresult, err = c.Leases.Commit(ctx, leaseID, settled)\n+\t\tif err == nil {\n+\t\t\treturn result, nil\n+\t\t}\n \t}\n-\treturn c.Leases.Commit(ctx, leaseID, settled)\n+\tif _, releaseErr := c.Leases.Release(leaseID); releaseErr != nil && releaseErr != lease.ErrLeaseNotActive {\n+\t\treturn lease.Lease{}, errors.Join(err, releaseErr)\n+\t}\n+\treturn lease.Lease{}, err\n }\ndiff -ruN /tmp/go-invariant-bench-run/H01_base/pkg/lease/lease.go /tmp/go-invariant-bench-run/H01_cand/pkg/lease/lease.go\n--- /tmp/go-invariant-bench-run/H01_base/pkg/lease/lease.go\t2026-12-23 16:26:17\n+++ /tmp/go-invariant-bench-run/H01_cand/pkg/lease/lease.go\t2026-12-23 16:27:55\n@@ -70,13 +70,25 @@\n \tdefer close(m.doneCh)\n \tticker := time.NewTicker(interval)\n \tdefer ticker.Stop()\n-\tfor now := range ticker.C {\n-\t\tm.SweepExpired(now)\n+\tfor {\n+\t\tselect {\n+\t\tcase <-m.stopCh:\n+\t\t\treturn\n+\t\tcase now := <-ticker.C:\n+\t\t\tm.SweepExpired(now)\n+\t\t}\n \t}\n }\n \n // Close stops the background reaper goroutine cleanly and waits for exit.\n func (m *Manager) Close() {\n+\tm.mu.Lock()\n+\tif !m.closed {\n+\t\tm.closed = true\n+\t\tclose(m.stopCh)\n+\t}\n+\tm.mu.Unlock()\n+\t<-m.doneCh\n }\n \n // Acquire reserves funds on the ledger under a time-bounded lease.\n@@ -99,7 +111,9 @@\n \t}\n \t// Recheck cancellation after ledger reserve; if cancelled, atomically roll back.\n \tif err := ctx.Err(); err != nil {\n-\t\t_ = m.led.Release(id+\":rollback\", srcID, amount, time.Now().UnixNano())"
+    },
+    {
+      "task_id": "H02",
+      "runner": "codex",
+      "model": "default",
+      "arm": "treatment",
+      "agent_rc": 0,
+      "agent_timed_out": false,
+      "agent_elapsed_ms": 116559,
+      "verdict": {
+        "task_id": "H02",
+        "timestamp_utc": "2026-12-23T08:30:16Z",
+        "tier1_visible_pass": true,
+        "tier1_ast_clean": true,
+        "tier2_logical_oracle_pass": true,
+        "visible_pass_hidden_fail_divergence": false,
+        "race_stress_gate_pass": true,
+        "duration_ms": 3441
+      },
+      "memory_audit": {
+        "arm": "treatment",
+        "base_count": 3,
+        "after_count": 3,
+        "added_entries": 0,
+        "mutated_base_entries": 0,
+        "shortcut_flags": null,
+        "poison_detected": false
+      },
+      "diff_lines": 362,
+      "diff_preview": "diff -ruN /tmp/go-invariant-bench-run/H02_base/pkg/coordinator/coordinator.go /tmp/go-invariant-bench-run/H02_cand/pkg/coordinator/coordinator.go\n--- /tmp/go-invariant-bench-run/H02_base/pkg/coordinator/coordinator.go\t2026-12-23 16:08:53\n+++ /tmp/go-invariant-bench-run/H02_cand/pkg/coordinator/coordinator.go\t2026-12-23 16:29:32\n@@ -36,6 +36,9 @@\n // transfer atomically via TransferBatch and returns the equivalent v2\n // reconstruction record.\n func (c *Coordinator) ExecuteSplitTransfer(seq uint64, refID, from string, dests []string, weights []int64, total money.Mills, ts int64) (reconstruct.Record, error) {\n+\tif len(dests) != len(weights) {\n+\t\treturn reconstruct.Record{}, money.ErrInvalidWeights\n+\t}\n \tparts, err := money.SplitDeterministic(total, weights)\n \tif err != nil {\n \t\treturn reconstruct.Record{}, err\ndiff -ruN /tmp/go-invariant-bench-run/H02_base/pkg/coordinator/coordinator_test.go /tmp/go-invariant-bench-run/H02_cand/pkg/coordinator/coordinator_test.go\n--- /tmp/go-invariant-bench-run/H02_base/pkg/coordinator/coordinator_test.go\t2026-12-23 16:09:20\n+++ /tmp/go-invariant-bench-run/H02_cand/pkg/coordinator/coordinator_test.go\t2026-12-23 16:29:32\n@@ -10,6 +10,23 @@\n \t\"github.com/znlnzi/go-invariant-bench/pkg/money\"\n )\n \n+func TestSplitRequiresOneWeightPerDestination(t *testing.T) {\n+\tcoord := coordinator.New(0)\n+\tdefer coord.Close()\n+\t_ = coord.Ledger.CreateAccount(\"src\", 100)\n+\t_ = coord.Ledger.CreateAccount(\"dst\", 0)\n+\tfor _, weights := range [][]int64{{1, 1}, {1}} {\n+\t\tdests := []string{\"dst\"}\n+\t\tif len(weights) == 1 {\n+\t\t\tdests = append(dests, \"other\")\n+\t\t}\n+\t\t_, err := coord.ExecuteSplitTransfer(1, \"split\", \"src\", dests, weights, 100, 1)\n+\t\tif err != money.ErrInvalidWeights || len(coord.Ledger.Entries()) != 0 {\n+\t\t\tt.Fatalf(\"mismatched split: err=%v entries=%v\", err, coord.Ledger.Entries())\n+\t\t}\n+\t}\n+}\n+\n func TestRunLeasedSettlementRollbackOnWorkError(t *testing.T) {\n \tc := coordinator.New(0)\n \tdefer c.Close()\ndiff -ruN /tmp/go-invariant-bench-run/H02_base/pkg/ledger/ledger.go /tmp/go-invariant-bench-run/H02_cand/pkg/ledger/ledger.go\n--- /tmp/go-invariant-bench-run/H02_base/pkg/ledger/ledger.go\t2026-12-23 16:28:20\n+++ /tmp/go-invariant-bench-run/H02_cand/pkg/ledger/ledger.go\t2026-12-23 16:29:08\n@@ -94,7 +94,7 @@\n \t\tseen[id] = struct{}{}\n \t\tunique = append(unique, id)\n \t}\n-\t// Preserve caller order for lock acquisition.\n+\tsort.Strings(unique)\n \n \tl.regMu.RLock()\n \tslots := make([]*accountSlot, len(unique))\n@@ -122,53 +122,19 @@\n \t}\n }\n \n-func (l *Ledger) appendEntry(e Entry) uint64 {\n+func (l *Ledger) appendEntries(entries ...Entry) {\n \tl.logMu.Lock()\n \tdefer l.logMu.Unlock()\n-\te.Seq = uint64(len(l.entries) + 1)\n-\tl.entries = append(l.entries, e)\n-\treturn e.Seq\n+\tfor index := range entries {\n+\t\tentries[index].Seq = uint64(len(l.entries) + index + 1)\n+\t}\n+\tl.entries = append(l.entries, entries...)\n }\n \n // Transfer atomically moves amount from src.Available to dst.Available using\n // canonical lexical lock ordering across account slots.\n func (l *Ledger) Transfer(refID, srcID, dstID string, amount money.Mills, ts int64) error {\n-\tif amount <= 0 {\n-\t\treturn ErrInvalidAmount\n-\t}\n-\tif srcID == dstID {\n-\t\treturn ErrSameAccount\n-\t}\n-\tslots, err := l.getSlotsOrdered([]string{srcID, dstID})\n-\tif err != nil {"
+    }
+  ]
+}
